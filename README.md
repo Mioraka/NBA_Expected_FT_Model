@@ -1,5 +1,26 @@
 # NBA_Expected_FT_Model
 
+## ShotDetail action-type experiment
+
+This optional extension keeps M1.4 and M1.5 defaults unchanged. Use the [NBA ShotDetail archive](https://github.com/shufinskiy/nba_data/tree/main/datasets) regular-season shotdetail_YEAR.tar.xz files for starting years 2022 through 2025, or equivalent individual YEAR.parquet files with NBA event columns. Use the same PBP Impact Stats data revision as below.
+
+```bash
+python scripts/export_shot_types.py ../pbp_impact_metrics/data ./shots > shot_profiles.json
+node scripts/shot_types.cjs --audit < shot_profiles.json
+node scripts/shot_types.cjs --players < shot_profiles.json
+```
+
+The exporter checks game and event keys and reconciles player attempts against the ShotDetail zone table. Preserve the existing PBP Stats exposure and shooting-FTA response. Pass --end 2026 only with a matching raw file and snapshot. The current season was unavailable for this test. Python ingestion was not run in the original evaluation environment. The JavaScript comparison was run from the same event counts and model inputs.
+
+Add each lowercased ACTION_TYPE count divided by all recorded FGA to both M1.5 components, without any shooting outcomes. The seed year 2022–23 defines 48 labels and an unseen-label bucket. Keep the existing ridge penalty. Shares sum to one, so interpret predictions rather than individual slopes. The grouped alternative uses 11 technique families. The cross alternative splits those families into two-point distance bands below 4, 4 to below 10 and 10+ feet, plus threes. Missed shots without an official FGA have no action label.
+
+All 1,753 eligible player-seasons matched zone totals. Use identical folds and nine exclusions in every fit. Development MAE for 2023–24 and 2024–25 was 21.72 baseline, 21.15 grouped, 21.05 crossed and 20.91 individual. Reserve 2025–26 for the selected action encoding. M1.5 itself previously used that season during development. This is same-season held-out player estimation.
+
+| Sample | N | Baseline MAE | Individual MAE | Baseline RMSE | Individual RMSE |
+|---|---:|---:|---:|---:|---:|
+| 2025–26 | 430 | 25.78 | 24.64 | 38.59 | 37.15 |
+| All three scored years | 1,282 | 23.08 | 22.16 | 34.66 | 33.38 |
+
 ## M1.5 — experimental regular-season comparison
 
 M1.4 remains the default. M1.5 combines **75% seasonal** and **25% pooled** expected shooting FTA counts. Both use the M1.4 features and penalty described below with these changes.
