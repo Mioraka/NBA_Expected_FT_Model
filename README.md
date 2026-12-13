@@ -1,5 +1,21 @@
 # NBA_Expected_FT_Model
 
+## Experimental group-specific regularization
+
+Use the ShotDetail input below. M1.4 remains the default. Run the following comparisons on the four-season snapshot ending in 2025–26.
+
+```bash
+OPENBLAS_NUM_THREADS=1 python scripts/tune_shot_types.py < shot_profiles.json
+node scripts/shot_types.cjs --tuned < shot_profiles.json
+node scripts/shot_types.cjs --tuned --players < shot_profiles.json
+```
+
+The tuned variant multiplies the original slope penalties by 1/64 for zones, 1 for playtypes, 1/64 for tracking (including squared adjusted drives) and 1/16 for individual action types. Pooled log volume keeps its original penalty and seasonal intercepts remain unpenalized. This changes shrinkage without changing the underlying feature correlations.
+
+The initial grid used 0.25, 1, 4 and 16. After several minimum-boundary selections the second grid used 1/64, 1/16, 1/4 and 1, giving 496 distinct combinations overall. Select by 2023–24 and 2024–25 mean absolute error (MAE), holding out players across seasons. The prior evaluation season was inspected before extending the grid, so treat the results as exploratory.
+
+On 430 player-seasons in 2025–26, individual-action MAE fell from 24.64 to 23.55 and RMSE from 37.15 to 34.99. The paired bootstrap interval for the MAE change was −2.17 to +0.05. With 20 alternative player-fold assignments, overall MAE improved in all 20. For the 37 high-volume players it improved in only three, with average MAE increasing from 46.42 to 48.84. Keep the original penalties for high-volume comparisons pending independent validation. These splits reuse the same players and do not provide 20 independent samples.
+
 ## ShotDetail action-type experiment
 
 This optional extension keeps M1.4 and M1.5 defaults unchanged. Use the [NBA ShotDetail archive](https://github.com/shufinskiy/nba_data/tree/main/datasets) regular-season shotdetail_YEAR.tar.xz files for starting years 2022 through 2025, or equivalent individual YEAR.parquet files with NBA event columns. Use the same PBP Impact Stats data revision as below.
