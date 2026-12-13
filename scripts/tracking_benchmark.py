@@ -1,4 +1,4 @@
-"""M1.4 regular-season shooting FTA benchmark. Pass the PBP Impact Stats data directory."""
+"""M1.6 regular-season shooting FTA benchmark. Pass the PBP Impact Stats data directory."""
 import argparse
 import sys
 from scipy.linalg import helmert
@@ -118,7 +118,20 @@ if __name__ == "__main__":
     parser.add_argument("root", type=Path)
     parser.add_argument("--validate", action="store_true")
     parser.add_argument("--compare", action="store_true", help="Include legacy benchmarks on common rows")
+    parser.add_argument("--model", choices=["1.4", "1.6"])
+    parser.add_argument("--shot-folder", type=Path)
+    parser.add_argument("--as-of", type=lambda s: pd.Timestamp(s).normalize())
+    parser.add_argument("--start", type=int, default=2015)
+    parser.add_argument("--end", type=int, default=2026)
+    parser.add_argument("--window", type=int, choices=[0, 3, 5, 7], default=0)
+    parser.add_argument("--weight", type=float, default=.75, help="Seasonal component weight")
     args = parser.parse_args()
+    if args.compare and args.model == "1.6":
+        parser.error("--compare is a legacy M1.4 option")
+    if not args.compare and args.model != "1.4":
+        from m16 import run
+        run(args)
+        raise SystemExit(0)
     root = args.root
     zones = pd.read_csv(root / "nba-shotdetail-player-season-shot-zones.csv")
     plays = pd.read_csv(root / "nba_player_playtypes.csv.gz")

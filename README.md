@@ -1,8 +1,117 @@
 # NBA_Expected_FT_Model
 
+## M1.6 — default regular-season shooting FTA model
+
+Run with Python, NumPy, pandas, SciPy and PyArrow. Use the PBP Impact Stats data directory.
+
+```bash
+python scripts/tracking_benchmark.py ../pbp_impact_metrics/data > m16.csv
+python scripts/tracking_benchmark.py ../pbp_impact_metrics/data --validate --as-of 2026-12-13
+python -m unittest discover -s scripts -p test_m16.py
+```
+
+The default CSV scores the nine M1.5 holdouts starting in 2015–16. Read
+`expected` for shooting FTA, `model` for the estimator used and `ratio` for
+actual divided by expected. The legacy
+eight-player schema remains available with `--model 1.4`. The `--compare`
+flag selects the legacy benchmark.
+
+M1.6 retains the 75% seasonal and 25% pooled M1.5 blend and its 15 core
+slopes per component. Add five full-precision shares with one-quarter of
+the core ridge penalty. Divide by all available ShotDetail attempts for
+that player and season. PBP Stats supplies exposure and shooting FTA.
+The two attempt totals may differ.
+
+- Turnaround hook, standard layup and combined dunk (cutting, running and standard).
+- Driving finger roll layup and driving floating jump shot, each residualized
+  against an intercept, adjusted drive intensity and its square using
+  ordinary least squares within each season and training fold.
+
+The [historical counts](data/processed/action_counts_2015_25.csv) summarize
+the 2015–25 regular-season files from the [NBA archive](https://github.com/shufinskiy/nba_data/tree/46488f0f8e1cab58fc1256511ea808166a443a15/datasets).
+Rebuild each year with `m16.summarize(export_shot_types.read_year(folder, year), year)`
+and concatenate in ascending year order. Daily files in
+`data/shotdetail/regular_season` take priority over `--shot-folder`, then
+bundled history. Supply dated 2026.parquet for the partial season.
+The latest game must be within seven calendar days of the Toronto run date
+or explicit snapshot date. This check measures feed freshness only.
+Use a matching snapshot for historical analysis. Missing player profiles or
+stale action feeds trigger M1.5 for affected predictions. Incomplete action
+profiles are excluded from M1.6 training. Invalid or duplicate events fail validation.
+
+### Historical coverage and missing inputs
+
+The default uses all eligible seasons starting in 2015–16. With no earlier
+training season it uses the seasonal component alone. The output reports
+`pool_seasons` (including the scored season) and effective `seasonal_weight`.
+For example, to reproduce a 2017 start with a rolling five-season window
+and a 65% seasonal weight, run
+
+```bash
+python scripts/tracking_benchmark.py ../pbp_impact_metrics/data --validate --start 2017 --window 5 --weight .65 --as-of 2026-12-13
+```
+
+- **Missing or stale action events.** Use a validated daily parquet or pass
+  `--shot-folder PATH` with YEAR.parquet or historical shotdetail_YEAR.tar.xz.
+  If neither is usable, the runner checks bundled 2015–25 counts. The active
+  season requires dated parquet. Restore a fresh feed or use the reported
+  M1.5 predictions. Never change the snapshot date to disguise an old feed.
+- **Missing player action profile.** M1.5 uses the same core inputs and
+  exposure. Missing historical actions exclude those rows from M1.6 fitting.
+  An empty action training season at the target date triggers M1.5. If a
+  selected window contains no earlier usable rows, the seasonal weight is 1.
+- **Missing core files.** Both models require player shooting FTA, shot zones,
+  offensive playtypes, Drives, Passing and CatchShoot. Missing individual
+  profiles are omitted. Missing per-season files before the requested end
+  produce a warning and a skipped season. Restore files from the same PBP
+  Impact Stats snapshot. Missing shared tables, an unavailable final season
+  or invalid input stops scoring. To deliberately use only completed seasons
+  pass `--end 2025`. Never treat missing data as zero or carry forward a
+  player's prior-season result. Inspect stderr and the CSV model column.
+- **Duplicate or malformed events.** Restore the affected raw file from a
+  validated source before rerunning. Do not suppress validation failures.
+
+### Historical validation
+
+Use [PBP Impact Stats c02262c](https://github.com/Mioraka/pbp_impact_metrics/tree/c02262cab48419bb87aef2e4e4a21602e6ba6e3c)
+with the bundled counts and the matching current feed.
+
+```bash
+OPENBLAS_NUM_THREADS=1 python scripts/history_m16.py ../pbp_impact_metrics/data --as-of 2026-12-13 > errors.csv
+```
+
+The matched experiment requires complete profiles and the full period.
+Five folds exclude the same player IDs from training across all seasons.
+The nine comparison players remain outside validation. All fits use data
+through the scored season only. This measures same-season expected shooting
+FTA, not a future-season forecast. See [aggregate results](data/processed/m16_validation.csv).
+Years are starting years. Window zero uses all available seasons. Windows
+3, 5 and 7 include the target year. Weight is the requested seasonal fraction,
+tested in .05 steps. Signed error is expected minus actual. High volume
+requires 15 games and 15 FGA per game. The first season uses only local fitting.
+
+Across 4,655 completed player-seasons, M1.6 reduced MAE from 22.911 to
+22.120 vs M1.5. The paired player-cluster bootstrap 95% interval for the
+change was −1.186 to −0.417 shooting FTA. Partial 2026–27 is reported separately.
+Across 3,466 shared 2018–19 to 2025–26 observations with historical pooling
+available for both starts, 2015 vs 2017 yielded MAE 21.153 vs 21.181
+(difference interval −0.069 to +0.011). With the 2015 start, 65/35 had
+the lowest grid MAE at 21.145. Its difference from 75/25 was small
+(interval −0.070 to +0.052), so the default remains 75/25. Intervals use
+10,000 paired resamples of player IDs and do not adjust for model selection.
+
+Action classifications shifted. Standard layups dropped from 8.73% of
+attempts in 2015–16 to 1.44% in 2025–26, while driving floaters rose
+from 1.06% to 5.79%. The data cannot isolate coding changes from style.
+For the within-season top fifth by layup share, M1.6 mean signed errors
+were +0.16, −0.79 and −1.49 over 2015–17, 2018–21 and 2022–25 starting
+years. Dropping floaters improved completed-season MAE by 0.030 but worsened
+partial 2026–27 MAE by 0.023. Retain the five features pending fresh evidence.
+These comparisons reuse seasons involved in model selection.
+
 ## Experimental group-specific regularization
 
-Use the ShotDetail input below. M1.4 remains the default. Run the following comparisons on the four-season snapshot ending in 2025–26.
+Use the ShotDetail input below. Run the following comparisons on the four-season snapshot ending in 2025–26.
 
 ```bash
 OPENBLAS_NUM_THREADS=1 python scripts/tune_shot_types.py < shot_profiles.json
@@ -18,7 +127,7 @@ On 430 player-seasons in 2025–26, individual-action MAE fell from 24.64 to 23.
 
 ## ShotDetail action-type experiment
 
-This optional extension keeps M1.4 and M1.5 defaults unchanged. Use the [NBA ShotDetail archive](https://github.com/shufinskiy/nba_data/tree/main/datasets) regular-season shotdetail_YEAR.tar.xz files for starting years 2022 through 2025, or equivalent individual YEAR.parquet files with NBA event columns. Use the same PBP Impact Stats data revision as below.
+This section reproduces the earlier full-action experiment. Use the [NBA ShotDetail archive](https://github.com/shufinskiy/nba_data/tree/main/datasets) regular-season shotdetail_YEAR.tar.xz files for starting years 2022 through 2025, or equivalent individual YEAR.parquet files with NBA event columns. Use the same PBP Impact Stats data revision as below.
 
 ```bash
 python scripts/export_shot_types.py ../pbp_impact_metrics/data ./shots > shot_profiles.json
@@ -46,11 +155,11 @@ Across the three historical evaluation seasons, removing tracking raised MAE by 
 
 ## M1.5 — experimental regular-season comparison
 
-M1.4 remains the default. M1.5 combines **75% seasonal** and **25% pooled** expected shooting FTA counts. Both use the M1.4 features and penalty described below with these changes.
+M1.5 combines **75% seasonal** and **25% pooled** expected shooting FTA counts. Both use the M1.4 features and penalty described below with these changes.
 
 - Seasonal component adds squared adjusted drives per FGA alongside the linear rate.
 - Pooled component adds the same quadratic term, drops net passing and adds log((FGA/G)/15). Fit common slopes from 2022–23 through the season being scored, with a separate unpenalized intercept for each season. Multiply the slope penalty by the number of seasons to keep comparable regularization. Fit the seasonal component independently for each year.
-- Both use the observed attempt exposure. No shot-type records enter this experiment. The first season supplies history. Output starts in 2023–24. The comparison excludes the eight M1.4 players and Scottie Barnes (1630567) from both fits across all years. The M1.4 comparator therefore differs slightly from the default eight-player run.
+- Both use the observed attempt exposure. No shot-type records enter this experiment. The first season supplies history. Output starts in 2023–24. The comparison excludes the eight M1.4 players and Scottie Barnes (1630567) from both fits across all years. The M1.4 comparator therefore differs slightly from the legacy eight-player run.
 
 Run with the M1.4 Python dependencies and Node.js 18+ from the repository root. Use the same PBP Impact Stats revision as M1.4.
 
@@ -71,17 +180,17 @@ Year is the season start. The CSV reports counts, per-game estimates and actual 
 
 The blend was selected on development folds before checking partial 2026–27. Current-season data had already informed earlier feature research. Errors are in season totals, so partial-season errors have a shorter exposure. Combined RMSE fell from 32.09 to 31.58. A paired player bootstrap for the combined MAE difference included zero. Reassess after a complete independent season before promoting this model.
 
-## M1.4 — default regular-season shooting FTA model
+## M1.4 — legacy regular-season shooting FTA model
 
 Use [tracking_benchmark.py](scripts/tracking_benchmark.py) with Python, NumPy, pandas, SciPy and PyArrow. Supply the PBP Impact Stats data directory. Results below use [revision 76a6ff4](https://github.com/Mioraka/pbp_impact_metrics/tree/76a6ff45e23009c9e750984fd1c6c41870f80f28).
 
 ```bash
-python scripts/tracking_benchmark.py ../pbp_impact_metrics/data > m14.csv
-python scripts/tracking_benchmark.py ../pbp_impact_metrics/data --validate
-python scripts/tracking_benchmark.py ../pbp_impact_metrics/data --validate --compare
+python scripts/tracking_benchmark.py ../pbp_impact_metrics/data --model 1.4 > m14.csv
+python scripts/tracking_benchmark.py ../pbp_impact_metrics/data --model 1.4 --validate
+python scripts/tracking_benchmark.py ../pbp_impact_metrics/data --model 1.4 --validate --compare
 ```
 
-By default the script scores the eight held-out players for 2022–23 through partial 2026–27. **m1_4** is expected shooting FTA for the season. **ratio** now equals shooting_fta / m1_4, with 1.0 representing 100%. For multiple seasons use the ratio of sums. Add `--compare` to include the earlier benchmarks. Consumers of the previous ratio should use `full_ratio` in comparison mode. That mode additionally requires PullUpShot and restricts all fits to common complete rows.
+With --model 1.4 the script scores the eight held-out players for 2022–23 through partial 2026–27. **m1_4** is expected shooting FTA for the season. **ratio** now equals shooting_fta / m1_4, with 1.0 representing 100%. For multiple seasons use the ratio of sums. Add `--compare` to include the earlier benchmarks. Consumers of the previous ratio should use `full_ratio` in comparison mode. That mode additionally requires PullUpShot and restricts all fits to common complete rows.
 
 ### Fourteen predictors
 
@@ -123,8 +232,8 @@ The six-zone regression described in commit e18500e was incorrectly labeled M1.3
 Use [the tracking script](scripts/tracking_benchmark.py) with Python, pandas, NumPy, SciPy and PyArrow. For the reported estimates use PBP Impact Stats revision 76a6ff45e23009c9e750984fd1c6c41870f80f28.
 
 ```bash
-python scripts/tracking_benchmark.py ../pbp_impact_metrics/data --compare > comparison.csv
-python scripts/tracking_benchmark.py ../pbp_impact_metrics/data --validate --compare
+python scripts/tracking_benchmark.py ../pbp_impact_metrics/data --model 1.4 --compare > comparison.csv
+python scripts/tracking_benchmark.py ../pbp_impact_metrics/data --model 1.4 --validate --compare
 ```
 
 The previous **full** benchmark combines the zone and playtype features below with five tracking predictors. Load each report from `data/player_tracking/{report}/YYYY-YY_RS.csv.gz`. Use each report's own GP. FGA/G comes from (fg2a + fg3a) / gp in the shooting FTA partition.
