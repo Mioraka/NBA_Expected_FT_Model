@@ -20,6 +20,7 @@ function predict(rows, year, fold, spec) {
     else if (!spec.includes('omit')) v.push(x[14]);
     if (spec.includes('curve')) v.push(x[12]**2);
     if (spec.includes('volume')) v.push(Math.log(f/gp/15));
+    if (row.extra) v.push(...row.extra);
     (selected ? test : train).push({...row,v});
   }
   const b = train[0].v.map((_,i)=>i<seasons ? -1.5 : 0);
@@ -113,4 +114,5 @@ function main(rows,args) {
   }
 }
 
-main(JSON.parse(require('node:fs').readFileSync(0,'utf8')),process.argv.slice(2));
+module.exports = {m15,metrics};
+if (require.main === module) main(JSON.parse(require('node:fs').readFileSync(0,'utf8')),process.argv.slice(2));
