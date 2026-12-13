@@ -1,5 +1,42 @@
 # NBA_Expected_FT_Model
 
+## M1.4 — default regular-season shooting FTA model
+
+Use [tracking_benchmark.py](scripts/tracking_benchmark.py) with Python, NumPy, pandas, SciPy and PyArrow. Supply the PBP Impact Stats data directory. Results below use [revision 76a6ff4](https://github.com/Mioraka/pbp_impact_metrics/tree/76a6ff45e23009c9e750984fd1c6c41870f80f28).
+
+```bash
+python scripts/tracking_benchmark.py ../pbp_impact_metrics/data > m14.csv
+python scripts/tracking_benchmark.py ../pbp_impact_metrics/data --validate
+python scripts/tracking_benchmark.py ../pbp_impact_metrics/data --validate --compare
+```
+
+By default the script scores the eight held-out players for 2022–23 through partial 2026–27. **m1_4** is expected shooting FTA for the season. **ratio** now equals shooting_fta / m1_4, with 1.0 representing 100%. For multiple seasons use the ratio of sums. Add `--compare` to include the earlier benchmarks. Consumers of the previous ratio should use `full_ratio` in comparison mode. That mode additionally requires PullUpShot and restricts all fits to common complete rows.
+
+### Fourteen predictors
+
+Fit separately by season using the penalized Poisson model described below. The response includes shooting free throws and and-ones. Use the player's two-point plus three-point attempts as exposure. Exclude other FTA, foul counts and shooting percentages from predictors.
+
+| Block | Count | Construction |
+|---|---:|---|
+| Shot location | 5 | Divide each zone by total classified FGA in this order — 0–3, 3–10, 10–16, 16 to arc, above-break three, corner three. Multiply the row by the transpose of SciPy helmert(6). This retains all relative shares and removes the sum constraint. |
+| Offensive playtype | 6 | Cut, Handoff, OffRebound, PRBallHandler, PRRollMan and Postup FGA divided by all 11 reported playtype FGA combined. Isolation, Misc, OffScreen, Spotup and Transition share the reference effect. Keep them in the denominator. |
+| Adjusted drives | 1 | (Drives − drive passes − drive turnovers) per tracked game divided by FGA per game. |
+| Catch-and-shoot adjustment | 1 | CatchShoot FGA per tracked game divided by FGA per game, minus the combined above-break and corner three shares from ShotDetail. |
+| Net passing | 1 | (Passes received − passes made) per Passing game divided by 50. |
+
+Tracking reports use their own games played. The denominator FGA per game uses the shooting FTA partition. The last two features may be negative. Ratios summarize associations with shot mix and style. They cannot isolate officiating effects.
+
+### Validation and selection
+
+Five folds split players by NBA ID modulo five, excluding the eight comparison players throughout. High volume requires at least 15 FGA per game and 15 games. Errors are in shooting FTA per player-season.
+
+| Model | MAE (2,058) | RMSE | High-volume MAE (217) |
+|---|---:|---:|---:|
+| M1.4 | 21.34 | 33.54 | 45.79 |
+| Previous full model | 21.68 | 34.58 | 47.40 |
+
+The maximum pooled variance inflation factor was 7.1 for M1.4 versus 59.4 for the previous specification after dropping one reference column per share block. VIF depends on encoding. These folds informed feature selection, so these estimates are exploratory. Independent validation on later seasons remains outstanding. The executable covers regular seasons only.
+
 ## M1.3 provenance correction
 
 The six-zone regression described in commit e18500e was incorrectly labeled M1.3. It was a separate exploratory baseline. The original M1.3 implementation, feature list, training split and coefficients remain unverified. Do not publish results under that version until a dated source or saved model links the version to a reproducible specification and its predictions have been checked.
@@ -10,23 +47,23 @@ The six-zone regression described in commit e18500e was incorrectly labeled M1.3
 - [The award-only experiment](https://github.com/Mioraka/NBA_Expected_FT_Model/pull/1) has distinct specifications. Recorded shot types, Synergy possession types and NBA tracking reports represent different information. Their availability does not establish which inputs M1.3 used.
 - Historical labels can differ from the PBP Stats series. For example, LeBron James in 2023–24 has 348 shooting FTA in the archived held-out file and 362 in the player partition. Keep targets and predictions paired within a source.
 
-### Adjusted drives and tracking benchmark, December 13, 2026
+## Legacy comparison models
 
 Use [the tracking script](scripts/tracking_benchmark.py) with Python, pandas, NumPy, SciPy and PyArrow. For the reported estimates use PBP Impact Stats revision 76a6ff45e23009c9e750984fd1c6c41870f80f28.
 
 ```bash
-python scripts/tracking_benchmark.py ../pbp_impact_metrics/data > comparison.csv
-python scripts/tracking_benchmark.py ../pbp_impact_metrics/data --validate
+python scripts/tracking_benchmark.py ../pbp_impact_metrics/data --compare > comparison.csv
+python scripts/tracking_benchmark.py ../pbp_impact_metrics/data --validate --compare
 ```
 
-The primary **full** benchmark combines the zone and playtype features below with five tracking predictors. Load each report from `data/player_tracking/{report}/YYYY-YY_RS.csv.gz`. Use each report's own GP. FGA/G comes from (fg2a + fg3a) / gp in the shooting FTA partition.
+The previous **full** benchmark combines the zone and playtype features below with five tracking predictors. Load each report from `data/player_tracking/{report}/YYYY-YY_RS.csv.gz`. Use each report's own GP. FGA/G comes from (fg2a + fg3a) / gp in the shooting FTA partition.
 
 - Drives. Adjusted drives = drives − drive_passes − drive_tov. This equals drives × (1 − pass fraction − turnover fraction) using unrounded fractions for positive drives. Use counts to avoid rounding and to handle zero drives. Divide adjusted drives per tracked game by FGA/G. These residual drives can include non-shot outcomes.
 - PullUpShot and CatchShoot. Divide each report's FGA per game by FGA/G separately.
 - Passing. Use passes made and received per game as separate features, each divided by 50 to set the scale under regularization. This scale is a modeling choice.
 - Exclude drive free throws, fouls, scoring and efficiency metrics. Combine overlapping profiles as predictors without adding them to shot totals. Require complete features for all comparisons. Different game cutoffs and dependence between drive outcomes and fouls limit causal interpretation.
 
-The script returns expected shooting FTA totals for four separate fits. **ratio** is actual divided by full expected. Validation holds out NBA player IDs modulo five within each season after excluding the eight comparison players. Mean absolute errors cover 2,058 player-seasons and measure same-season estimation, not future prediction.
+Comparison mode adds four legacy fits. **full_ratio** is actual divided by full expected. Validation holds out NBA player IDs modulo five within each season after excluding the eight comparison players. Mean absolute errors cover 2,058 player-seasons and measure same-season estimation, not future prediction.
 
 | Output | Features added to base | MAE in shooting FTA |
 |---|---|---:|
@@ -35,7 +72,7 @@ The script returns expected shooting FTA totals for four separate fits. **ratio*
 | adjusted | Adjusted drive rate only | 21.97 |
 | full | Adjusted drive rate plus shooting and passing profiles | 21.68 |
 
-### Base specification shared by all four fits
+### Shared estimation and legacy feature definitions
 
 For a descriptive regular-season comparison only, join the player partitions, ShotDetail and [Synergy](https://github.com/Mioraka/pbp_impact_metrics/blob/main/data/nba_player_playtypes.csv.gz) by NBA player ID, season and phase. Use shooting_fta (fta2 + fta3) as the response. Total box-score FTA includes other attempts and is unsuitable as a substitute.
 
