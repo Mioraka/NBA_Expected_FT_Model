@@ -6,11 +6,12 @@ This optional extension keeps M1.4 and M1.5 defaults unchanged. Use the [NBA Sho
 
 ```bash
 python scripts/export_shot_types.py ../pbp_impact_metrics/data ./shots > shot_profiles.json
+OPENBLAS_NUM_THREADS=1 python scripts/audit_shot_types.py < shot_profiles.json
 node scripts/shot_types.cjs --audit < shot_profiles.json
 node scripts/shot_types.cjs --players < shot_profiles.json
 ```
 
-The exporter checks game and event keys and reconciles player attempts against the ShotDetail zone table. Preserve the existing PBP Stats exposure and shooting-FTA response. Pass --end 2026 only with a matching raw file and snapshot. The current season was unavailable for this test. Python ingestion was not run in the original evaluation environment. The JavaScript comparison was run from the same event counts and model inputs.
+The exporter checks game and event keys and reconciles player attempts against the ShotDetail zone table. Preserve the existing PBP Stats exposure and shooting-FTA response. Pass --end 2026 only with a matching raw file and snapshot. The current season was unavailable for this test. The Python reader reproduced all 582 player action profiles from the 2025–26 archive. The exporter checks data/shotdetail/regular_season/YEAR.parquet from the daily refresh before the external folder. The JavaScript comparison was run from the same event counts and model inputs.
 
 Add each lowercased ACTION_TYPE count divided by all recorded FGA to both M1.5 components, without any shooting outcomes. The seed year 2022–23 defines 48 labels and an unseen-label bucket. Keep the existing ridge penalty. Shares sum to one, so interpret predictions rather than individual slopes. The grouped alternative uses 11 technique families. The cross alternative splits those families into two-point distance bands below 4, 4 to below 10 and 10+ feet, plus threes. Missed shots without an official FGA have no action label.
 
@@ -20,6 +21,12 @@ All 1,753 eligible player-seasons matched zone totals. Use identical folds and n
 |---|---:|---:|---:|---:|---:|
 | 2025–26 | 430 | 25.78 | 24.64 | 38.59 | 37.15 |
 | All three scored years | 1,282 | 23.08 | 22.16 | 34.66 | 33.38 |
+
+### Redundancy audit
+
+The nine-player exclusion and player folds match M1.5. Use the Python audit for the seasonal design VIF and refit both components after each removal. Drop constant columns and use generic jump shot as the reference for VIF only. For each individual technique, merge its share with generic jump shots. For adjusted drives, remove the linear and squared terms together.
+
+Across the three historical evaluation seasons, removing tracking raised MAE by 1.77, removing playtypes by 0.72 and removing zones by 0.39. Removing adjusted drives alone raised MAE by 1.10. Keep all three groups for prediction. Individual technique shares overlap heavily with zones and tracking. Maximum VIF was 110.2 for the fourth zone contrast. Interpret individual slopes cautiously. These diagnostics exclude the extra quadratic and log exposure terms and the season intercepts. Positive removal effects indicate higher error without the feature.
 
 ## M1.5 — experimental regular-season comparison
 
@@ -156,3 +163,4 @@ The collector works newest first and skips existing partitions on retry. After a
 - Audit unmatched rows in both directions. Players with zero recorded FGA may still draw shooting fouls. Only fill zero attempts when game logs confirm them. Missing shooting FTA remains unknown.
 - Reconcile the six zones plus `unclassified_fga` to `total_fga`. Flag unclassified attempts and reconcile player totals to logs. ShotDetail's `games_with_fga` can be lower than games played.
 - Confirm matching game coverage and reconcile player and team shooting-foul counts, and-ones and FTA before fitting. Record exclusions and the source revision with each run.
+
