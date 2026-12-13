@@ -164,3 +164,17 @@ The collector works newest first and skips existing partitions on retry. After a
 - Reconcile the six zones plus `unclassified_fga` to `total_fga`. Flag unclassified attempts and reconcile player totals to logs. ShotDetail's `games_with_fga` can be lower than games played.
 - Confirm matching game coverage and reconcile player and team shooting-foul counts, and-ones and FTA before fitting. Record exclusions and the source revision with each run.
 
+
+
+## Current-season ESPN sensitivity check
+
+Use the daily ESPN count file in the PBP repository for a separate seasonal test. No ESPN labels enter the pooled NBA action model. Run from the model repository with the latest daily counts and the reference profile sources.
+
+```bash
+python scripts/export_m15.py ../pbp_impact_metrics/data > profiles.json
+OPENBLAS_NUM_THREADS=1 python scripts/espn_sensitivity.py ../pbp_impact_metrics/data < profiles.json
+```
+
+Through December 12, 2026 the ESPN report contained 64,132 shots over 364 games. Use unique normalized names and exact FGA matches to the shooting-FTA table. Equal counts alone cannot guarantee identical game coverage. The nine-player exclusion remains fixed. Over 283 matched player-seasons (25 high volume), adding ESPN type shares only to the seasonal component changed MAE from 9.940 to 9.929, RMSE from 14.100 to 14.196 and high-volume MAE from 18.89 to 18.45. Treat these as provisional sensitivity results. Keep the raw NBA and supplemental ESPN paths separate.
+
+The historical 2022–23 through 2025–26 ingestion was also tested end to end with the Python exporter and reproduced the paired historical results. Within individual seasons, including the quadratic drive term, maximum VIF ranged from 134.6 to 210.1 after reference coding. Ridge stabilization is important even when held-out prediction error improves.
