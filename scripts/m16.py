@@ -18,7 +18,7 @@ LABELS = {
     "driving finger roll layup shot": "finger",
     "driving floating jump shot": "floater",
 }
-HISTORY = Path(__file__).resolve().parents[1] / "data/processed/action_counts_2022_25.csv"
+HISTORY = Path(__file__).resolve().parents[1] / "data/processed/action_counts_2015_25.csv"
 
 
 def summarize(counts, year):
@@ -33,14 +33,23 @@ def summarize(counts, year):
     return pd.DataFrame(rows)
 
 
-def load(root, folder=None, as_of=None):
+def load(root, folder=None, as_of=None, start=2015, end=2026):
     zones = pd.read_csv(root / "nba-shotdetail-player-season-shot-zones.csv")
     plays = pd.read_csv(root / "nba_player_playtypes.csv.gz")
-    history = pd.read_csv(HISTORY)
+    history = (pd.read_csv(HISTORY) if HISTORY.exists() else
+               pd.DataFrame(columns=["id", "y", "attempts", *ACTIONS]))
     daily = root / "shotdetail/regular_season"
     frames = []
-    for year in range(2022, 2027):
-        frame = season(root, year, zones, plays)
+    for year in range(start, end + 1):
+        try:
+            frame = season(root, year, zones, plays)
+        except FileNotFoundError as exc:
+            if year == end:
+                raise
+            print(f"Skipping {year}, missing core file {exc.filename}", file=sys.stderr)
+            continue
+        if frame.empty:
+            raise ValueError(f"No eligible core profiles for {year}")
         counts = history[history.y == year]
         for source in (daily, folder):
             if source is None:
@@ -60,7 +69,14 @@ def load(root, folder=None, as_of=None):
             counts = summarize(read_year(source, year), year)
             break
         frame = frame.reset_index(drop=True).merge(counts, on=["y", "id"], how="left", validate="1:1")
-        frame[ACTIONS] = frame[ACTIONS].div(frame.attempts, axis=0)
+        attempts = frame.attempts.astype(float)
+        values = frame[ACTIONS].astype(float)
+        valid = (attempts.gt(0) & values.ge(0).all(axis=1)
+                 & values.sum(axis=1).le(attempts))
+        frame[ACTIONS] = values.div(attempts.where(valid), axis=0)
+        absent = set(HELD) - set(frame.id)
+        if absent:
+            print(f"{year}: no eligible core row for {sorted(absent)}", file=sys.stderr)
         missing = frame[ACTIONS].isna().any(axis=1).sum()
         if missing:
             print(f"{year}: {missing} profiles lack action data, using M1.5 for those players", file=sys.stderr)
@@ -83,7 +99,7 @@ def residualize(frame, train):
 
 
 def component(frame, train, test, year, pooled, actions):
-    years = np.arange(2022 if pooled else year, year + 1)
+    years = np.unique(frame.y.to_numpy()[train & (frame.y.to_numpy() <= year)]) if pooled else np.array([year])
     x = np.stack(frame.x)
     exposure = frame.f.to_numpy()
     intercept = (frame.y.to_numpy()[:, None] == years).astype(float)
@@ -92,7 +108,7 @@ def component(frame, train, test, year, pooled, actions):
     penalty = np.r_[np.zeros(len(years)), np.ones(15)]
     if actions is not None:
         design = np.c_[design, actions]
-        penalty = np.r_[penalty, np.full(5, .25)]
+        penalty = np.r_[penalty, np.full(actions.shape[1], .25)]
     penalty *= 10 * len(years)
     idx = train & intercept.any(axis=1)
     t, actual = design[idx], frame.Y.to_numpy()[idx]
@@ -109,14 +125,18 @@ def component(frame, train, test, year, pooled, actions):
     raise RuntimeError("Poisson fit did not converge")
 
 
-def score(frame, year, fold=None):
+def score(frame, year, fold=None, window=0, weight=.75):
     held = frame.id.isin(HELD).to_numpy()
     selected = held if fold is None else (~held & (frame.id.to_numpy() % 5 == fold))
     train = ~held & ~selected & (frame.y.to_numpy() <= year)
+    if window:
+        train &= frame.y.to_numpy() > year - window
     test = selected & (frame.y.to_numpy() == year)
     available = frame[ACTIONS].notna().all(axis=1).to_numpy()
     complete = train & available
-    if frame.loc[complete, "y"].nunique() != year - 2021:
+    if not (train & (frame.y.to_numpy() == year)).any():
+        raise ValueError(f"No eligible training players for {year}")
+    if not (complete & (frame.y.to_numpy() == year)).any():
         available[:] = False
     out = frame.loc[test, ["y", "id", "gp", "f", "Y"]].copy()
     for use_actions in (True, False):
@@ -125,10 +145,15 @@ def score(frame, year, fold=None):
             continue
         features = residualize(frame, complete) if use_actions else None
         fit = complete if use_actions else train
-        local, pooled = [component(frame, fit, target, year, p, features) for p in (False, True)]
+        local = component(frame, fit, target, year, False, features)
+        has_history = (fit & (frame.y.to_numpy() < year)).any()
+        pooled = component(frame, fit, target, year, True, features) if has_history else local
         idx = frame.index[target]
-        out.loc[idx, "expected"] = .75 * local + .25 * pooled
+        out.loc[idx, "expected"] = weight * local + (1 - weight) * pooled
         out.loc[idx, "model"] = "M1.6" if use_actions else "M1.5"
+        out.loc[idx, "pool_seasons"] = frame.loc[fit, "y"].nunique()
+        out.loc[idx, "seasonal_weight"] = weight if has_history else 1.
+    out["pool_seasons"] = out.pool_seasons.astype(int)
     out["ratio"] = out.Y / out.expected
     out["high_volume"] = (out.gp >= 15) & (out.f / out.gp >= 15)
     out["season"] = out.y.map(lambda y: f"{y}-{(y+1)%100:02d}")
@@ -137,14 +162,16 @@ def score(frame, year, fold=None):
 
 
 def run(args):
-    frame = load(args.root, args.shot_folder, args.as_of)
+    if not 2015 <= args.start <= args.end <= 2026 or not 0 <= args.weight <= 1:
+        raise ValueError("Expected 2015 <= start <= end <= 2026 and weight in [0,1]")
+    frame = load(args.root, args.shot_folder, args.as_of, args.start, args.end)
     folds = range(5) if args.validate else [None]
-    rows = pd.concat([score(frame, y, k) for y in range(2023, 2027) for k in folds])
+    rows = pd.concat([score(frame, y, k, args.window, args.weight) for y in sorted(frame.y.unique()) for k in folds])
     if not args.validate:
         rows.drop(columns="y").to_csv(sys.stdout, index=False)
         return
     print("period,n,m15_fallback,mae,rmse,high_volume_mae")
-    for period, group in [*rows.groupby("season"), ("evaluation", rows[rows.y >= 2025])]:
+    for period, group in [*rows.groupby("season"), ("all", rows)]:
         e = group.expected - group.shooting_fta
         print(period, len(e), (group.model == "M1.5").sum(), e.abs().mean(),
               np.sqrt((e**2).mean()), e[group.high_volume].abs().mean(), sep=",")

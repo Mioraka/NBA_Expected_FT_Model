@@ -32,3 +32,20 @@ class TestM16(unittest.TestCase):
         fallback = score(frame, 2023)
         self.assertTrue(fallback.model.eq("M1.5").all())
         self.assertAlmostEqual(result.expected.iloc[0], fallback.expected.iloc[0])
+
+    def test_seed_rolling_window_and_missing_history(self):
+        rng = np.random.default_rng(88)
+        rows = [dict(y=y, id=pid, gp=30, f=400, Y=rng.poisson(70),
+                     x=[1, *rng.uniform(0, .25, 14)],
+                     **dict(zip(ACTIONS, rng.uniform(0, .1, 5))))
+                for y in (2015, 2016, 2018, 2019) for pid in [*range(40), 2544]]
+        frame = pd.DataFrame(rows)
+        first = score(frame, 2015).iloc[0]
+        self.assertEqual((first.seasonal_weight, first.pool_seasons), (1, 1))
+        self.assertEqual(score(frame, 2019, window=3).pool_seasons.iloc[0], 2)
+        frame.loc[frame.y == 2018, ACTIONS] = np.nan
+        result = score(frame, 2019).iloc[0]
+        self.assertEqual((result.model, result.pool_seasons), ("M1.6", 3))
+        frame.loc[frame.y == 2019, ACTIONS] = np.nan
+        result = score(frame, 2019).iloc[0]
+        self.assertEqual((result.model, result.pool_seasons), ("M1.5", 4))
