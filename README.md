@@ -1,10 +1,25 @@
 # NBA_Expected_FT_Model
 
-## M1.3 — Expected shooting free throws
+## M1.3 provenance correction
 
-M1.3 estimates how many shooting free throws a player would be expected to attempt given the volume and distribution of their recorded field goal attempts (FGA). Use one row per NBA player, season and competition phase, combining team stints. Keep regular season (RS) and playoffs (PO) separate.
+The six-zone regression described in commit e18500e was incorrectly labeled M1.3. It was a separate exploratory baseline. The original M1.3 implementation, feature list, training split and coefficients remain unverified. Do not publish results under that version until a dated source or saved model links the version to a reproducible specification and its predictions have been checked.
 
-This page specifies the aggregate approach for historical analysis. The exact fitted coefficients, additional features and training settings have not been verified against a versioned M1.3 implementation.
+### Historical evidence
+
+- The archived heldout_predictions(1).csv covers 2016–17 through 2024–25. It contains several variants including broad_neighbor_smoothed, broad_current_flags, baseline and shot_only. No column identifies M1.3. The accompanying model_findings.md describes five folds split by player, separate RS and PO estimation and resolved shooting FTA including and-ones.
+- [The award-only experiment](https://github.com/Mioraka/NBA_Expected_FT_Model/pull/1) has distinct specifications. Recorded shot types, Synergy possession types and NBA tracking reports represent different information. Their availability does not establish which inputs M1.3 used.
+- Historical labels can differ from the PBP Stats series. For example, LeBron James in 2023–24 has 348 shooting FTA in the archived held-out file and 362 in the player partition. Keep targets and predictions paired within a source.
+
+### Separate zone and playtype benchmark, December 13, 2026
+
+For a descriptive regular-season comparison only, join the player partitions, ShotDetail and [Synergy](https://github.com/Mioraka/pbp_impact_metrics/blob/main/data/nba_player_playtypes.csv.gz) by NBA player ID, season and phase. Use shooting_fta (fta2 + fta3) as the response. Total box-score FTA includes other attempts and is unsuitable as a substitute.
+
+For each season from 2022–23 through partial 2026–27, fit a Poisson log-link regression. Expected shooting FTA equals (fg2a + fg3a) times exp(intercept + Xβ). Minimize summed negative log likelihood plus 5 times the sum of squared slopes. The intercept is unpenalized. This penalty is a modeling choice without historical calibration.
+
+- X includes six ShotDetail shares (0–3, 3–10, 10–16, 16 to three-point line, arc and corner threes), normalized by classified attempts.
+- The other 11 features are FGA shares for Cut, Handoff, Isolation, Misc, OffRebound, OffScreen, PRBallHandler, PRRollMan, Postup, Spotup and Transition. Sum offensive FGA over team stints, fill absent categories with zero within reported profiles, and normalize by reported playtype FGA. Reporting thresholds may omit categories. No foul rates, foul coordinates or tracking features enter this benchmark.
+- Require positive attempt volume and both profiles. Exclude NBA IDs 1628983, 1629029, 1641705, 201939, 201142, 2544, 202710 and 201935 from every fit. Training counts are 437, 424, 430, 431 and 336. Divide cumulative actual by cumulative expected for combined ratios. Missing seasons are excluded.
+- Source cutoffs can differ. Shares scale the observed profiles to PBP Stats attempt volume without recovering missing games. Treat current-season results as provisional. Model differences cannot isolate the effect of playtypes because the estimator and training samples also changed.
 
 ### Data sources
 
@@ -16,23 +31,6 @@ Paths below are relative to [PBP Impact Stats](https://github.com/Mioraka/pbp_im
 | Recorded FGA by zone | [NBA ShotDetail summary](https://github.com/Mioraka/pbp_impact_metrics/blob/main/data/nba-shotdetail-player-season-shot-zones.csv) | RS 1996–97 through 2026–27 (481 current rows). All 26 target playoff seasons from 2000–01 through 2025–26 are represented. Season presence alone does not establish completeness. |
 | Validation | `data/nba_player_game_logs.parquet` and [refresh status](https://github.com/Mioraka/pbp_impact_metrics/blob/main/data/freshness.json) | Check games, FGA, total FTA and common cutoff. The December 12 ShotDetail refresh succeeded. The next attempt timed out. |
 | Optional tracking | [NBA tracking manifest](https://github.com/Mioraka/pbp_impact_metrics/blob/main/data/player_tracking/historical_manifest.csv) | Four reports across 13 playoff seasons, 2013–14 through 2025–26 (52 files), plus RS and a partial 2026–27 RS snapshot. Requiring tracking would shorten the historical sample. |
-
-### Aggregate methodology
-
-1. **Target.** Use `shooting_fta = fta2 + fta3`. Include one attempt for each and-one. The source already accounts for these attempts. Exclude `other_fta` and retain negative residuals for audit. Box-score FTA includes other foul types and cannot substitute for the target.
-2. **Predictors.** Use official attempt counts in `0_3_fga`, `3_10_fga`, `10_16_fga`, `16_to_3p_fga`, `arc_3_fga` and `corner_3_fga` for the available six-zone specification. Check the zone definitions against the fitted model before applying saved coefficients. Finer boundaries require individual shot records. Do not distribute coarse counts across finer zones by assumption.
-3. **Estimation.** For each season and phase, regress observed player shooting FTA on zone attempt counts across players. The baseline expectation is the sum of attempts times fitted coefficients.
-
-$$
-\widehat{\mathrm{ShootingFTA}}_{i,s,p}
-= \sum_z \mathrm{FGA}_{i,s,p,z}\,\widehat{\beta}_{s,p,z}
-$$
-
-Here i identifies the player, s the season, p the phase and z the zone. Each coefficient estimates the change in expected shooting FTA per additional recorded attempt in that zone, holding other zone counts fixed. These coefficients describe associations across players. They do not measure the observed probability of a foul at a particular location.
-
-**Shooting-foul locations are optional.** The regression uses each player's total shooting FTA as the response. A missed shot that draws free throws can contribute to the response without appearing as an official FGA. No foul coordinates or reconstructed attempts are required. Event locations can independently validate the estimates.
-
-4. **Evaluation.** Report actual minus expected shooting FTA. Positive values indicate more shooting attempts at the line than predicted. For predictive evaluation, hold out players from training and report sample sizes and error separately by phase. Label any RS coefficients applied to PO as an RS benchmark. Estimating PO coefficients and evaluating PO residuals both require actual playoff shooting FTA.
 
 ### Historical playoff readiness
 
