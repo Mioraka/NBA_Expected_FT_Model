@@ -46,7 +46,9 @@ def main():
     plays = pd.read_csv(args.data / "nba_player_playtypes.csv.gz")
     counts, frames = {}, []
     for y in range(2022, args.end + 1):
-        counts[y] = read_year(args.shot_folder, y)
+        daily = args.data / "shotdetail" / "regular_season"
+        folder = daily if (daily / f"{y}.parquet").is_file() else args.shot_folder
+        counts[y] = read_year(folder, y)
         frame = season(args.data, y, zones, plays)
         z = zones[(zones.season_end_year == y+1) & (zones.season_phase == "regular_season")]
         frame["zone_fga"] = frame.id.map(z.set_index("nba_player_id").total_fga)
@@ -60,3 +62,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
