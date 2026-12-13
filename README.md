@@ -1,5 +1,32 @@
 # NBA_Expected_FT_Model
 
+## M1.5 — experimental regular-season comparison
+
+M1.4 remains the default. M1.5 combines **75% seasonal** and **25% pooled** expected shooting FTA counts. Both use the M1.4 features and penalty described below with these changes.
+
+- Seasonal component adds squared adjusted drives per FGA alongside the linear rate.
+- Pooled component adds the same quadratic term, drops net passing and adds log((FGA/G)/15). Fit common slopes from 2022–23 through the season being scored, with a separate unpenalized intercept for each season. Multiply the slope penalty by the number of seasons to keep comparable regularization. Fit the seasonal component independently for each year.
+- Both use the observed attempt exposure. No shot-type records enter this experiment. The first season supplies history. Output starts in 2023–24. The comparison excludes the eight M1.4 players and Scottie Barnes (1630567) from both fits across all years. The M1.4 comparator therefore differs slightly from the default eight-player run.
+
+Run with the M1.4 Python dependencies and Node.js 18+ from the repository root. Use the same PBP Impact Stats revision as M1.4.
+
+```bash
+python scripts/export_m15.py ../pbp_impact_metrics/data > profiles.json
+node scripts/m15.cjs < profiles.json > m15.csv
+node scripts/m15.cjs --validate < profiles.json
+node scripts/m15.cjs --validate --audit < profiles.json
+```
+
+Year is the season start. The CSV reports counts, per-game estimates and actual divided by M1.5 expected. Validation uses NBA player ID modulo five, withholding the entire fold in all training seasons. Each scored season includes contemporaneous training players and no later seasons. High volume uses the M1.4 definition. The audit compares separate modifications to the pooled model, including passing per 36 minutes, per 15 attempts, bounded passing, stronger zone penalties and an omitted passing term.
+
+| Sample | Player-seasons | M1.4 MAE | M1.5 MAE | M1.4 high-volume MAE | M1.5 high-volume MAE |
+|---|---:|---:|---:|---:|---:|
+| Development 2023–24 to 2025–26 | 1,282 | 23.23 | 23.08 | 46.27 | 45.94 |
+| Partial 2026–27 | 335 | 10.58 | 10.46 | 21.32 | 20.51 |
+| Combined | 1,617 | 20.61 | 20.47 | 41.58 | 41.17 |
+
+The blend was selected on development folds before checking partial 2026–27. Current-season data had already informed earlier feature research. Errors are in season totals, so partial-season errors have a shorter exposure. Combined RMSE fell from 32.09 to 31.58. A paired player bootstrap for the combined MAE difference included zero. Reassess after a complete independent season before promoting this model.
+
 ## M1.4 — default regular-season shooting FTA model
 
 Use [tracking_benchmark.py](scripts/tracking_benchmark.py) with Python, NumPy, pandas, SciPy and PyArrow. Supply the PBP Impact Stats data directory. Results below use [revision 76a6ff4](https://github.com/Mioraka/pbp_impact_metrics/tree/76a6ff45e23009c9e750984fd1c6c41870f80f28).
