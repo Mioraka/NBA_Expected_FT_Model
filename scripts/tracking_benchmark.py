@@ -1,5 +1,7 @@
-"""Regular-season shooting FTA benchmark. Pass the PBP Impact Stats data directory."""
+"""M1.4 regular-season shooting FTA benchmark. Pass the PBP Impact Stats data directory."""
+import argparse
 import sys
+from scipy.linalg import helmert
 from pathlib import Path
 
 import numpy as np
@@ -9,6 +11,21 @@ from scipy.optimize import minimize
 HOLDOUT = {1628983: "SGA", 1629029: "Luka", 1641705: "Wemby", 201939: "Curry",
            201142: "Durant", 2544: "LeBron", 202710: "Butler", 201935: "Harden"}
 ZONES = ["0_3_fga", "3_10_fga", "10_16_fga", "16_to_3p_fga", "arc_3_fga", "corner_3_fga"]
+
+
+PLAY_FEATURES = ["Cut", "Handoff", "OffRebound", "PRBallHandler", "PRRollMan", "Postup"]
+
+
+def m14_features(x):
+    """Input shares use all six zones and all eleven playtypes as denominators."""
+    features = pd.DataFrame(
+        x[ZONES].to_numpy() @ helmert(6).T, index=x.index,
+        columns=[f"zone_contrast_{i}" for i in range(1, 6)])
+    features[PLAY_FEATURES] = x[PLAY_FEATURES]
+    features["adjusted_drives"] = x.adjusted
+    features["catch_minus_three"] = x.catch_shoot_fga - x.arc_3_fga - x.corner_3_fga
+    features["net_passes_received"] = x.passes_received - x.passes_made
+    return features
 
 
 def shares(counts):
@@ -34,7 +51,7 @@ def fit(x, fga, actual, train):
     return fga * np.exp(design @ result.x)
 
 
-def season(root, year, zones, plays, fold=None):
+def season(root, year, zones, plays, fold=None, compare=False):
     label = f"{year}-{(year+1)%100:02d}"
     stem = label + "_RS"
     a = pd.read_parquet(root / "shooting_fta" / (stem + ".parquet")).set_index(
@@ -62,7 +79,10 @@ def season(root, year, zones, plays, fold=None):
         raise ValueError(f"Negative adjusted drives for {label}")
     x["raw"] = (d.drives / d.gp) / attempts
     x["adjusted"] = (adjusted / d.gp) / attempts
-    for name, field in [("PullUpShot", "pull_up_fga"), ("CatchShoot", "catch_shoot_fga")]:
+    reports = [("CatchShoot", "catch_shoot_fga")]
+    if compare:
+        reports.append(("PullUpShot", "pull_up_fga"))
+    for name, field in reports:
         shots = report(name)
         x[field] = (shots[field] / shots.gp) / attempts
     passes = report("Passing")
@@ -80,21 +100,35 @@ def season(root, year, zones, plays, fold=None):
     out["player"] = out.index.map(HOLDOUT)
     out["training_n"] = train.sum()
     out["adjusted_drives_pg"] = adjusted / d.gp
-    for model, cols in {"base": base, "raw": base + ["raw"],
-                        "adjusted": base + ["adjusted"], "full": list(x.drop(columns="raw"))}.items():
-        out[model] = fit(x[cols], fga.loc[x.index], a.shooting_fta.loc[x.index], train)
-    out["ratio"] = out.shooting_fta / out.full
+    out["high_volume"] = (attempts >= 15) & (a.gp >= 15)
+    target = a.shooting_fta.loc[x.index]
+    out["m1_4"] = fit(m14_features(x), fga.loc[x.index], target, train)
+    out["ratio"] = out.shooting_fta / out.m1_4
+    if compare:
+        for model, cols in {"base": base, "raw": base + ["raw"],
+                            "adjusted": base + ["adjusted"],
+                            "full": list(x.drop(columns="raw"))}.items():
+            out[model] = fit(x[cols], fga.loc[x.index], target, train)
+        out["full_ratio"] = out.shooting_fta / out.full
     return out
 
 
 if __name__ == "__main__":
-    root = Path(sys.argv[1])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("--validate", action="store_true")
+    parser.add_argument("--compare", action="store_true", help="Include legacy benchmarks on common rows")
+    args = parser.parse_args()
+    root = args.root
     zones = pd.read_csv(root / "nba-shotdetail-player-season-shot-zones.csv")
     plays = pd.read_csv(root / "nba_player_playtypes.csv.gz")
-    if "--validate" in sys.argv:
-        cv = pd.concat([season(root, y, zones, plays, k)
+    if args.validate:
+        cv = pd.concat([season(root, y, zones, plays, k, args.compare)
                         for k in range(5) for y in range(2022, 2027)])
-        errors = cv[["base", "raw", "adjusted", "full"]].sub(cv.shooting_fta, axis=0)
-        print(len(cv), errors.abs().mean())
+        models = ["m1_4"] + (["base", "raw", "adjusted", "full"] if args.compare else [])
+        errors = cv[models].sub(cv.shooting_fta, axis=0)
+        print(f"Player-seasons: {len(cv)}, high volume: {cv.high_volume.sum()}")
+        print(pd.DataFrame({"MAE": errors.abs().mean(), "RMSE": (errors**2).mean()**0.5,
+                            "high_volume_MAE": errors.loc[cv.high_volume].abs().mean()}))
     else:
-        pd.concat([season(root, y, zones, plays) for y in range(2022, 2027)]).to_csv(sys.stdout)
+        pd.concat([season(root, y, zones, plays, compare=args.compare) for y in range(2022, 2027)]).to_csv(sys.stdout)
