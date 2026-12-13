@@ -31,18 +31,20 @@ function run({rows,counts},args) {
   const years=Object.keys(counts).map(Number).sort((a,b)=>a-b);
   if(years.length<2 || years.some((y,i)=>y!==2022+i)) throw Error('Need consecutive seasons from 2022');
   const modes=['baseline','individual'];
+  if(args.includes('--tuned')) modes.push('tuned');
   if(args.includes('--audit')) modes.push('group','cross');
   if(args.includes('--players')) console.log('model,year,id,gp,actual,expected,expected_pg,ratio');
   else console.log('model,period,n,high_n,mae,rmse,high_mae');
   for(const mode of modes){
-    const data=profiles(rows,counts,mode);
+    const weights=mode==='tuned'?{zones:1/64,plays:1,tracking:1/64,actions:1/16}:undefined;
+    const data=profiles(rows,counts,weights?'individual':mode);
     const results=[];
     const report=(y,a)=>console.log([mode,y,a.length,a.filter(r=>r.high).length,...metrics(a)].join(','));
     for(const y of years.slice(1)){
       if(args.includes('--players')){
-        for(const r of m15(data,y,-1)) console.log([mode,y,r.id,r.gp,r.actual,r.expected,r.expected/r.gp,r.actual/r.expected].join(','));
+        for(const r of m15(data,y,-1,weights)) console.log([mode,y,r.id,r.gp,r.actual,r.expected,r.expected/r.gp,r.actual/r.expected].join(','));
       } else {
-        const a=[0,1,2,3,4].flatMap(k=>m15(data,y,k));
+        const a=[0,1,2,3,4].flatMap(k=>m15(data,y,k,weights));
         report(y,a);
         results.push(...a);
       }
