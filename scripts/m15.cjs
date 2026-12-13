@@ -1,7 +1,16 @@
 const held = new Set([201935,202710,1629029,201142,201939,1641705,1628983,2544,1630567]);
 
 // Starting year identifies the final season of the expanding window.
-function predict(rows, year, fold, spec) {
+// M1.5 blend only. Both components have 15 slopes before the technique columns.
+// The pooled component replaces seasonal net passing with log volume.
+function groupWeight(j,pooled,weights) {
+  if (j<5) return weights.zones;
+  if (j<11) return weights.plays;
+  if (j===14 && pooled) return 1;
+  return j<15 ? weights.tracking : weights.actions;
+}
+
+function predict(rows, year, fold, spec, weights) {
   const first = spec.startsWith('m14') ? year : 2022;
   const seasons = year - first + 1;
   const train = [], test = [];
@@ -34,7 +43,9 @@ function predict(rows, year, fold, spec) {
   for (let step=0;step<60;step++) {
     const H = b.map((_,i)=>{
       const a = new Float64Array(n+1);
-      const penalty = i<seasons ? 0 : 10*seasons*(spec.includes('zone') && i<seasons+5 ? 4 : 1);
+      const weight = weights ? groupWeight(i-seasons, spec.includes('volume'), weights)
+                             : (spec.includes('zone') && i<seasons+5 ? 4 : 1);
+      const penalty = i<seasons ? 0 : 10*seasons*weight;
       a[i]=penalty;
       a[n]=penalty*b[i];
       return a;
@@ -74,9 +85,9 @@ function evaluate(rows,spec,years) {
   return years.flatMap(y=>[0,1,2,3,4].flatMap(k=>predict(rows,y,k,spec)));
 }
 
-function m15(rows,year,fold) {
-  const local=predict(rows,year,fold,'m14_curve');
-  const pooled=predict(rows,year,fold,'omit_curve_volume');
+function m15(rows,year,fold,weights) {
+  const local=predict(rows,year,fold,'m14_curve',weights);
+  const pooled=predict(rows,year,fold,'omit_curve_volume',weights);
   return local.map((r,i)=>{
     if(r.id!==pooled[i].id) throw Error('Unmatched profiles');
     return {...r,expected:0.75*r.expected+0.25*pooled[i].expected};
