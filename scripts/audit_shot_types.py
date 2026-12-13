@@ -43,7 +43,7 @@ def diagnostics(d,actions):
         print('VIF',pd.Series(np.diag(np.linalg.inv(corr)),index=x.columns).nlargest(12))
 
 
-def predict(d,year,pooled,drop):
+def predict(d,year,pooled,drop,multipliers=None):
     season = d.y.to_numpy()
     first = 2022 if pooled else year
     ns = year-first+1
@@ -54,7 +54,7 @@ def predict(d,year,pooled,drop):
         features['volume'] = np.log(d.f/d.gp/15)
     cols = [k for k in features if k not in ('x','id','y','f','gp','min','Y','zone_fga','passing' if pooled else '')]
     X = np.column_stack([season[:,None]==np.arange(first,year+1), features[cols].to_numpy(float)])
-    penalty = np.diag(np.r_[np.zeros(ns),np.full(len(cols),10*ns)])
+    penalty = np.diag(np.r_[np.zeros(ns),[10*ns*(multipliers or {}).get(k,1.) for k in cols]])
     out = np.zeros(len(d))
     for k in range(5):
         test = d.id.to_numpy()%5==k
